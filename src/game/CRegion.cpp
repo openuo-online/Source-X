@@ -45,6 +45,9 @@ void CRegion::SetModified( dword dwModFlag ) noexcept
 void CRegion::UnRealizeRegion()
 {
 	ADDTOCALLSTACK("CRegion::UnRealizeRegion");
+    if (!m_iLinkedSectors)
+        return;
+
 	// remove myself from the world.
 	// used in the case of a ship where the region will move.
 

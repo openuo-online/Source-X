@@ -38,6 +38,11 @@ CSector::CSector() : CTimedObject(PROFILE_SECTORS)
 CSector::~CSector()
 {
 	ASSERT( ! GetClientsNumber());
+
+    // Script regions outlive the sector array. Retire the actual links here,
+    // never in Close(), which also runs on world load retries.
+    for (CRegion* region : m_RegionLinks)
+        --region->m_iLinkedSectors;
 }
 
 void CSector::Init(int index, uchar map, short x, short y)

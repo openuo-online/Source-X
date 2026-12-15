@@ -493,36 +493,13 @@ void CServerMapBlock::Load( int bx, int by )
 		dword fileOffset = index.GetFileOffset();
 		if (g_Install.m_IsMapUopFormat[iMapNumber])
 		{
-			for ( int i = 0; i < MAP_SUPPORTED_QTY; ++i )
-			{
-				MapAddress pMapAddress = g_Install.m_UopMapAddress[iMapNumber][i];
-				if ((uiBlockIndex <= pMapAddress.dwLastBlock ) && (uiBlockIndex >= pMapAddress.dwFirstBlock ))
-				{
-					fileOffset = (dword)(pMapAddress.qwAdress + ((uiBlockIndex - pMapAddress.dwFirstBlock)*196LL));
-					break;
-				}
-			}
-
-
-		/*	// when the map is in a UOP container we need to modify the file offset to account for the block header
-			// data. the uop file format splits the map data into smaller 'blocks', each of which has its on header (as
-			// well as an overall file header)
-			//
-			// we must therefore determine which block of data contains the map information we need, and then add
-			// the extra number of bytes to our file offset
-			const uint fileHeaderLength = 40; // length of overall file header
-			const uint blockHeaderLength = 12; // length of the block header
-			const uint firstDataEntryOffset = 3412; // offset of first actual data byte within a block
-			const uint firstBlockDataEntryOffset = fileHeaderLength + blockHeaderLength + firstDataEntryOffset; // offset of first actual data byte for the first entry in the file
-			const uint mapBlockLength = 802816; // maximum size of a block
-
-			// note: to avoid writing code that parse the UOP format properly we are calculating a new offset based on the
-			// sizes of the blocks as-of client 7.0.24.0. the nature of the UOP format allows the block lengths to differ
-			// and for the data to be compressed, so we should watch out for this in the future (and if this happens we'll
-			// have to handle UOP data properly)
-
-			uint block = fileOffset / mapBlockLength;
-			fileOffset += firstBlockDataEntryOffset + ((firstDataEntryOffset) * (block / 100)) + (blockHeaderLength * block);*/
+            const uint chunk = uiBlockIndex / 4096;
+            if (chunk >= MAP_SUPPORTED_QTY)
+                throw CSError(LOGL_CRIT, 0, "CServerMapBlock: UOP chunk out of range");
+            const MapAddress& address = g_Install.m_UopMapAddress[iMapNumber][chunk];
+            if (!address.qwAdress || uiBlockIndex < address.dwFirstBlock || uiBlockIndex > address.dwLastBlock)
+                throw CSError(LOGL_CRIT, 0, "CServerMapBlock: missing UOP terrain block");
+            fileOffset = (dword)(address.qwAdress + (uiBlockIndex - address.dwFirstBlock) * sizeof(CUOMapBlock));
 		}
 
 		// seek to position in file
@@ -533,7 +510,7 @@ void CServerMapBlock::Load( int bx, int by )
 		}
 
 		// read terrain data
-		if ( pFile->Read( &m_Terrain, sizeof(CUOMapBlock)) <= 0 )
+		if ( pFile->Read( &m_Terrain, sizeof(CUOMapBlock)) != sizeof(CUOMapBlock) )
 		{
 			memset( &m_Terrain, 0, sizeof( m_Terrain ));
 			throw CSError(LOGL_CRIT, CSFile::GetLastError(), "CServerMapBlock: Read");
@@ -552,8 +529,8 @@ void CServerMapBlock::Load( int bx, int by )
 CServerMapBlock::CServerMapBlock(int bx, int by, int map) :
 		CPointSort((short)(bx)* UO_BLOCK_SIZE, (short)(by) * UO_BLOCK_SIZE, 0, (uchar)map)
 {
-	++sm_iCount;
 	Load( bx, by );
+	++sm_iCount;
 }
 
 CServerMapBlock::~CServerMapBlock()

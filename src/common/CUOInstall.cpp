@@ -1,4 +1,5 @@
 #include "../game/uo_files/CUOMultiItemRec.h"
+#include "../game/uo_files/CUOMapBlock.h"
 #include "../game/CServerConfig.h"
 #include "../sphere/threads.h"
 //#include "CException.h" // included in the precompiled header
@@ -302,9 +303,10 @@ VERFILE_TYPE CUOInstall::OpenFiles( ullong ullMask )
 									m_Maps[index].Seek(sizeof(dword), SEEK_CUR);
 									m_Maps[index].Read(&dwTotalFiles, sizeof(dword));
 									m_Maps[index].Seek((int)qwUOPPtr, SEEK_SET);
-									dwLoop = dwTotalFiles;
+									dwLoop = (dwTotalFiles < MAP_SUPPORTED_QTY) ? dwTotalFiles : MAP_SUPPORTED_QTY;
+									memset(m_UopMapAddress[index], 0, sizeof(m_UopMapAddress[index]));
 
-									while (qwUOPPtr > 0)
+									while (qwUOPPtr > 0 && dwTotalFiles > 0)
 									{
 										m_Maps[index].Read(&dwFilesInBlock, sizeof(dword));
 										m_Maps[index].Read(&dwHashLo, sizeof(dword));
@@ -313,7 +315,6 @@ VERFILE_TYPE CUOInstall::OpenFiles( ullong ullMask )
 
 										while ((dwFilesInBlock > 0) && (dwTotalFiles > 0))
 										{
-											--dwTotalFiles;
 											--dwFilesInBlock;
 
 											m_Maps[index].Read(&dwHashLo, sizeof(dword));
@@ -321,8 +322,7 @@ VERFILE_TYPE CUOInstall::OpenFiles( ullong ullMask )
 											m_Maps[index].Read(&dwHeaderLenght, sizeof(dword));
 											m_Maps[index].Read(&dwCompressedSize, sizeof(dword));
 
-											MapAddress pMapAddress;
-											pMapAddress.qwAdress = (((uint64)dwHashHi << 32) + dwHashLo) + dwHeaderLenght;
+											const uint64 dataOffset = ((uint64)dwHashHi << 32) + dwHashLo;
 
 											m_Maps[index].Seek(sizeof(dword), SEEK_CUR);
 											m_Maps[index].Read(&dwHashLo, sizeof(dword));
@@ -330,13 +330,21 @@ VERFILE_TYPE CUOInstall::OpenFiles( ullong ullMask )
 											uint64 qwHash = ((uint64)dwHashHi << 32) + dwHashLo;
 											m_Maps[index].Seek(sizeof(dword) + sizeof(word), SEEK_CUR);
 
+											// UOP directory slots include holes. Only actual files count toward the header total.
+											if (!dataOffset)
+												continue;
+											--dwTotalFiles;
+											if (dwCompressedSize < sizeof(CUOMapBlock))
+												continue;
 											for (dword x = 0; x < dwLoop; ++x)
 											{
 												sprintf(verdata_str_buf, "build/map%dlegacymul/%.8u.dat", index, x);
 												if (HashFileName(verdata_str_buf) == qwHash)
 												{
+													MapAddress pMapAddress;
+													pMapAddress.qwAdress = dataOffset + dwHeaderLenght;
 													pMapAddress.dwFirstBlock = x * 4096;
-													pMapAddress.dwLastBlock = (x * 4096) + (dwCompressedSize / 196) - 1;
+													pMapAddress.dwLastBlock = (x * 4096) + (dwCompressedSize / sizeof(CUOMapBlock)) - 1;
 													m_UopMapAddress[index][x] = pMapAddress;
 													break;
 												}
