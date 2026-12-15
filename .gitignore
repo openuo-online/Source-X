@@ -77,3 +77,5 @@ bin-x86_64
 lib
 *.cmake
 *.filters
+# Qt Creator local settings
+.qtcreator/

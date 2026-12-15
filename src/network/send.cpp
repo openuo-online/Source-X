@@ -29,6 +29,27 @@ namespace zlib {
 #include <algorithm>
 
 
+namespace
+{
+constexpr dword kKrLoginProtocolMajor = 66;
+constexpr dword kLegacyVersionMajorFactor = 100'00'00;
+
+// KR reports protocol version 66.x in 0xEF. Its 0xE1 client-type report arrives
+// only after the character list, so the account's saved login version is needed here.
+bool usesKrLoginPackets(const CNetState* pState, dword dwReportedVersion)
+{
+    if (pState->isClientKR())
+    {
+        return true;
+    }
+    if (dwReportedVersion == 0)
+    {
+        dwReportedVersion = pState->getReportedVersion();
+    }
+    return dwReportedVersion / kLegacyVersionMajorFactor == kKrLoginProtocolMajor;
+}
+}
+
 /***************************************************************************
  *
  *
@@ -939,41 +960,24 @@ PacketItemContainer::PacketItemContainer(const CClient* target, const CItem* ite
 	push(target);
 }
 
-PacketItemContainer::PacketItemContainer(const CItem* spellbook, const CSpellDef* spell) : PacketSend(XCMD_ContAdd, 21, PRI_NORMAL), m_item(spellbook->GetUID())
+PacketItemContainer::PacketItemContainer(const CClient* target, const CItem* spellbook, word spell, word scrollGraphic)
+    : PacketSend(XCMD_ContAdd, 21, PRI_NORMAL), m_item(spellbook->GetUID())
 {
 	ADDTOCALLSTACK("PacketItemContainer::PacketItemContainer(2)");
 
-	writeInt32(UID_F_ITEM|UID_O_INDEX_FREE|spell->m_idSpell);
-	writeInt16((word)(spell->m_idScroll));
+	writeInt32(UID_F_ITEM | UID_O_INDEX_FREE | spell);
+	writeInt16(scrollGraphic);
 	writeByte(0);
-	writeInt16((word)(spell->m_idSpell));
+	writeInt16(spell);
 	writeInt16(0x48);
 	writeInt16(0x7D);
-}
-
-void PacketItemContainer::completeForTarget(const CClient* target, const CItem* spellbook)
-{
-	ADDTOCALLSTACK("PacketItemContainer::completeForTarget");
-
-	bool shouldIncludeGrid = (target->GetNetState()->isClientVersionNumber(MINCLIVER_ITEMGRID) || target->GetNetState()->isClientKR() || target->GetNetState()->isClientEnhanced());
-
-	if (getLength() >= 20)
-	{
-		// only append the additional information if it needs to be changed
-		bool containsGrid = getLength() == 21;
-		if (shouldIncludeGrid == containsGrid)
-			return;
-	}
-
-	seek(14);
-
-	if (shouldIncludeGrid)
+	const CNetState* state = target->GetNetState();
+	if (state->isClientVersionNumber(MINCLIVER_ITEMGRID) || state->isClientKR() || state->isClientEnhanced())
 		writeByte(0);
-
 	writeInt32(spellbook->GetUID());
 	writeInt16(HUE_DEFAULT);
-
 	trim();
+	push(target);
 }
 
 bool PacketItemContainer::onSend(const CClient* client)
@@ -1252,7 +1256,7 @@ PacketItemContents::PacketItemContents(CClient* target, const CItemContainer* co
 		}
 		else
 		{
-			if ( item->IsAttr(ATTR_INVIS) && !viewer->CanSee(item) )
+			if (!viewer || (item->IsAttr(ATTR_INVIS) && !viewer->CanSee(item)))
 				continue;
 		}
 
@@ -1338,8 +1342,10 @@ PacketItemContents::PacketItemContents(const CClient* target, const CItem* spell
 	initLength();
 	skip(2);
 
-	for (int i = SPELL_Clumsy; i <= SPELL_MAGERY_QTY; ++i)
+	const auto& school = spellbook->Item_GetDef()->m_ttSpellbook;
+	for (uint bit = 0; bit < school.m_iMaxSpells && bit < 64; ++bit)
 	{
+		const uint i = school.m_iOffset + 1 + bit;
 		if (spellbook->IsSpellInBook((SPELL_TYPE)i) == false)
 			continue;
 
@@ -2712,7 +2718,7 @@ PacketCorpseEquipment::PacketCorpseEquipment(CClient* target, const CItemContain
 	for (CSObjContRec* pObjRec : *corpse)
 	{
 		CItem* item = static_cast<CItem*>(pObjRec);
-		if (item->IsAttr(ATTR_INVIS) && viewer->CanSee(item) == false)
+		if (!viewer || (item->IsAttr(ATTR_INVIS) && viewer->CanSee(item) == false))
 			continue;
 
 		layer = (LAYER_TYPE)(item->GetContainedLayer());
@@ -3400,7 +3406,9 @@ PacketCharacterList::PacketCharacterList(CClient* target) : PacketSend(XCMD_Char
 	// since 7.0.13.0, start locations have extra information
 	dword tmVer = (dword)(account->m_TagDefs.GetKeyNum("clientversion"));
 	dword tmVerReported = (dword)(account->m_TagDefs.GetKeyNum("reportedcliver"));
-	if ( tmVer >= MINCLIVER_EXTRASTARTINFO || tmVerReported >= MINCLIVER_EXTRASTARTINFO )
+    const CNetState* ns = target->GetNetState();
+    const bool fKrLogin = usesKrLoginPackets(ns, tmVerReported);
+	if ( !fKrLogin && (tmVer >= MINCLIVER_EXTRASTARTINFO || tmVerReported >= MINCLIVER_EXTRASTARTINFO) )
 	{
 		// newer clients receive additional start info
 		for (size_t i = 0; i < startCount; ++i )
@@ -3430,9 +3438,8 @@ PacketCharacterList::PacketCharacterList(CClient* target) : PacketSend(XCMD_Char
 		}
 	}
 
-    if (tmVerReported > 1'26'00'00)
+    if (fKrLogin || tmVerReported > 1'26'00'00)
     {
-		const CNetState* ns = target->GetNetState();
         dword flags = g_Cfg.GetPacketFlag(true, (RESDISPLAY_VERSION)(account->GetResDisp()),
             std::max(account->GetMaxChars(), (byte)(account->m_Chars.GetCharCount())));
         if (ns->getClientType() == CLIENTTYPE_2D)
@@ -3873,7 +3880,8 @@ PacketEnableFeatures::PacketEnableFeatures(const CClient* target, dword flags) :
 	dword tmVerReported = (dword)(account->m_TagDefs.GetKeyNum("reportedcliver"));
 
 	// since 6.0.14.2, feature flags are 4 bytes instead of 2.
-	if (tmVer >= MINCLIVER_EXTRAFEATURES || tmVerReported >= MINCLIVER_EXTRAFEATURES)
+	if (!usesKrLoginPackets(target->GetNetState(), tmVerReported)
+        && (tmVer >= MINCLIVER_EXTRAFEATURES || tmVerReported >= MINCLIVER_EXTRAFEATURES))
 		writeInt32(flags);
 	else
 		writeInt16((word)(flags));
