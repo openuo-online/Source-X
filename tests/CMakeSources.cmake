@@ -3,6 +3,7 @@ set(SPHERE_TESTS_SOURCES
     tests/src/t_CPointBase.cpp
     tests/src/t_CUOClientVersion.cpp
     tests/src/t_CCrypto.cpp
+    tests/src/t_CIPLimitExemptions.cpp
     tests/src/t_CTickWheel.cpp
     tests/src/t_CWorldTicker.cpp
     tests/src/t_CItemBase.cpp

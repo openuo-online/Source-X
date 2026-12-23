@@ -16,6 +16,7 @@ chardef
 chartags
 clientlinger
 clientmax
+clientipexempt
 clientmaxip
 clientversion
 commandlog

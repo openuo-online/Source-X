@@ -499,6 +499,7 @@ enum RC_TYPE
 	RC_CHARTAGS,				// m_fCharTags
 	RC_CHATFLAGS,				// m_iChatFlags
 	RC_CHATSTATICCHANNELS,		// m_sChatStaticChannels
+	RC_CLIENTIPEXEMPT,
 	RC_CLIENTLINGER,
 	RC_CLIENTLOGINMAXTRIES,		// m_iClientLoginMaxTries
 	RC_CLIENTLOGINTEMPBAN,		// m_iClientLoginTempBan
@@ -798,6 +799,7 @@ const CAssocReg CServerConfig::sm_szLoadKeys[RC_QTY + 1]
     { "CHARTAGS",				{ ELEM_BOOL,	static_cast<uint>OFFSETOF(CServerConfig,m_fCharTags)			}},
     { "CHATFLAGS",				{ ELEM_INT,		static_cast<uint>OFFSETOF(CServerConfig,m_iChatFlags)			}},
     { "CHATSTATICCHANNELS",		{ ELEM_CSTRING,	static_cast<uint>OFFSETOF(CServerConfig,m_sChatStaticChannels)	}},
+    { "CLIENTIPEXEMPT",         { ELEM_VOID,    0 }},
     { "CLIENTLINGER",			{ ELEM_INT,		static_cast<uint>OFFSETOF(CServerConfig,m_iClientLingerTime)	}},
     { "CLIENTLOGINMAXTRIES",	{ ELEM_INT,		static_cast<uint>OFFSETOF(CServerConfig,m_iClientLoginMaxTries)	}},
     { "CLIENTLOGINTEMPBAN",		{ ELEM_INT,		static_cast<uint>OFFSETOF(CServerConfig,m_iClientLoginTempBan)	}},
@@ -1220,7 +1222,14 @@ bool CServerConfig::r_LoadVal( CScript &s )
 		case RC_CHATSTATICCHANNELS:
 			m_sChatStaticChannels = s.GetArgStr();
 			break;
-		case RC_CLIENTLINGER:
+		case RC_CLIENTIPEXEMPT:
+            if (!m_ipLimitExemptions.load(s.GetArgRaw()))
+            {
+                g_Log.Event(LOGL_ERROR, "Invalid ClientIPExempt list. All IP exemptions disabled.\n");
+                return false;
+            }
+            break;
+        case RC_CLIENTLINGER:
 			m_iClientLingerTime = s.GetArgLLVal() * MSECS_PER_SEC;
 			break;
 		case RC_CLIENTLOGINMAXTRIES:
@@ -2107,7 +2116,10 @@ bool CServerConfig::r_WriteVal( lpctstr ptcKey, CSString & sVal, CTextConsole * 
 		case RC_CHATSTATICCHANNELS:
 			sVal = m_sChatStaticChannels;
 			break;
-		case RC_CLIENTLINGER:
+		case RC_CLIENTIPEXEMPT:
+            sVal = m_ipLimitExemptions.text();
+            break;
+        case RC_CLIENTLINGER:
 			sVal.FormatLLVal( m_iClientLingerTime / MSECS_PER_SEC );
 			break;
 		case RC_COLORHIDDEN:
@@ -4936,6 +4948,7 @@ bool CServerConfig::LoadIni(bool fTest)
 		return false;
 	}
 
+    m_ipLimitExemptions.load("");
     LoadResourcesOpen(&m_scpIni, true);
 	m_scpIni.Close();
 	m_scpIni.CloseForce();

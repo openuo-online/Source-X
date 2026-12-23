@@ -144,7 +144,9 @@ void CNetworkManager::acceptNewConnection(void)
 
     const int64 iIpPrevConnectionTime = ip.m_iTimeLastConnectedMs;
     ip.m_iTimeLastConnectedMs         = CSTime::GetMonotonicSysTimeMilli();
-    ip.m_iConnectionRequests += 1;
+    const bool exempt = g_Cfg.m_ipLimitExemptions.contains(ntohl(client_addr.GetAddrIP()));
+    if (!exempt)
+        ip.m_iConnectionRequests += 1;
 
     DEBUGNETWORK(("Incoming connection from '%s' [IP history: blocked=%d, ttl=%d, pings=%d, connecting=%d, connected=%d].\n",
         ip.m_ip.GetAddrStr(), ip.m_fBlocked, ip.m_iTTLSeconds, ip.m_iPings, ip.m_iPendingConnectionRequests, ip.m_iAliveSuccessfulConnections));
@@ -155,10 +157,13 @@ void CNetworkManager::acceptNewConnection(void)
     };
 
     // check if ip is allowed to connect
-    if (ip.checkPing() ||								                // check for ip ban and connection attempts (decaying)
-        (maxIp > 0 && ip.m_iPendingConnectionRequests > maxIp) ||       // check for too many connecting
-        (climaxIp > 0 && ip.m_iAliveSuccessfulConnections > climaxIp) ||// check for too many connected
-        (g_Cfg._iMaxConnectRequestsPerIP > 0) && (ip.m_iConnectionRequests >= g_Cfg._iMaxConnectRequestsPerIP)) // connection attempts (not decaying)
+    // Always enforce explicit bans. Trusted gateways share a single TCP peer
+    // across users, but still consume ordinary global slots below.
+    if (ip.m_fBlocked || (!exempt && (
+        ip.checkPing() ||
+        (maxIp > 0 && ip.m_iPendingConnectionRequests > maxIp) ||
+        (climaxIp > 0 && ip.m_iAliveSuccessfulConnections > climaxIp) ||
+        (g_Cfg._iMaxConnectRequestsPerIP > 0 && ip.m_iConnectionRequests >= g_Cfg._iMaxConnectRequestsPerIP))))
     {
         EXC_SET_BLOCK("rejected");
         //DEBUGNETWORK(("Closing incoming connection [max ip=%d, clients max ip=%d].\n", maxIp, climaxIp));

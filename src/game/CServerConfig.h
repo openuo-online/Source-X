@@ -22,6 +22,7 @@
 #include "CRegion.h"
 #include "CStartLoc.h"
 #include "game_enums.h"
+#include "../network/CIPLimitExemptions.h"
 #include <map>
 
 
@@ -288,6 +289,7 @@ public:
 	int64 m_iDeadSocketTime;    // Disconnect inactive socket in x min.
 	int	 m_iArriveDepartMsg;    // General switch to turn on/off arrival/depart messages.
 	int  m_iClientsMax;         // Maximum (FD_SETSIZE) open connections to server
+	CIPLimitExemptions m_ipLimitExemptions;
 	int  m_iClientsMaxIP;       // Maximum (FD_SETSIZE) open connections to server per IP
 	int  m_iConnectingMax;      // max clients connecting
 	int  m_iConnectingMaxIP;    // max clients connecting
